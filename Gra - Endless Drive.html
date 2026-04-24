@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Endless Drive</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#05060a;color:#fff;font-family:Arial,Helvetica,sans-serif;display:flex;justify-content:center;align-items:center;height:100vh}
+#game{position:relative;width:450px;height:800px;background:radial-gradient(circle at top,#222,#111 60%,#050509);overflow:hidden;border-radius:10px;box-shadow:0 0 25px #000}
+#road{position:absolute;left:75px;width:300px;height:100%;background:#1f1f1f;border-left:4px solid #555;border-right:4px solid #555;overflow:hidden}
+.lane-line{position:absolute;left:50%;width:6px;height:80px;margin-left:-3px;background:#dcdcdc;opacity:.7}
+.car{position:absolute;width:60px;height:110px;background-size:contain;background-repeat:no-repeat;background-position:center;filter:drop-shadow(0 6px 6px #0007)}
+.car.shielded{
+  box-shadow:0 0 20px 5px #ff3030;
+  filter:drop-shadow(0 0 12px #ff3030);
+}
+
+.enemy {
+  filter: drop-shadow(0 6px 6px #0007) !important;
+  box-shadow: none !important;
+}
+
+.player-hit{animation:hitShake .25s}
+@keyframes hitShake{0%{transform:translateX(0)}25%{transform:translateX(-8px)}50%{transform:translateX(8px)}75%{transform:translateX(-4px)}100%{transform:translateX(0)}}
+
+.explosion{position:absolute;width:150px;height:150px;background:url("fire.png") center/contain no-repeat;pointer-events:none;animation:exp .9s forwards;z-index:20}
+@keyframes exp{0%{transform:scale(.6);opacity:1}50%{transform:scale(1.3)}100%{transform:scale(1.6);opacity:0}}
+
+/* ⭐ Stars ⭐ */
+.star {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  clip-path: polygon(
+    50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%,
+    50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%
+  );
+  animation: starPulse 1.2s ease-in-out infinite;
+}
+
+.star-gold {
+  background: #ffd700;
+  box-shadow: 0 0 12px #ffd700, 0 0 22px #ffea8a;
+}
+
+.star-black {
+  background: #111;
+  box-shadow: 0 0 12px #666, 0 0 22px #000;
+}
+
+.star-red {
+  background: #ff3030;
+  box-shadow: 0 0 12px #ff3030, 0 0 22px #ff8080;
+}
+
+@keyframes starPulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+.popup{position:absolute;color:#ff4444;font-weight:bold;font-size:16px;opacity:0;transform:translateY(0);transition:.4s;z-index:30;pointer-events:none}
+.popup.show{opacity:1;transform:translateY(-20px)}
+
+#ui{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;font-size:14px;z-index:10}
+#ui-left span{margin-right:10px}
+#ui button{padding:4px 10px;border:none;border-radius:6px;background:#00b7ff;color:#fff;cursor:pointer;font-size:12px}
+#shield{color:#ff8080;margin-left:6px}
+
+#overlay{position:absolute;inset:0;background:#000c;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;z-index:40;padding:20px}
+#overlay h1{letter-spacing:2px;margin-bottom:8px}
+#overlay p{font-size:14px;margin:3px 0}
+
+.car-select img{width:70px;margin:4px;border:3px solid transparent;border-radius:6px;cursor:pointer}
+.car-select img.selected{border-color:#00b7ff}
+
+.level-btn{margin:3px;padding:5px 10px;border:none;border-radius:6px;font-size:12px}
+.level-btn.unlocked{background:#00b7ff;color:#fff}
+.level-btn.locked{background:#555;color:#aaa}
+
+#start-btn,#next-btn,#restart-btn,#menu-btn{
+  margin-top:12px;padding:8px 18px;border:none;border-radius:6px;
+  background:#00b7ff;color:#fff;font-size:15px;cursor:pointer
+}
+
+#game.hit{animation:flash .3s}
+@keyframes flash{0%{box-shadow:0 0 25px #000}50%{box-shadow:0 0 40px #f00}100%{box-shadow:0 0 25px #000}}
+
+.section-title{margin-top:10px;font-size:11px;color:#ccc;text-transform:uppercase}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="road"></div>
+
+  <div id="ui">
+    <div id="ui-left">
+      <span>Level: <span id="level">1</span></span>
+      <span>Score: <span id="score">0</span></span>
+      <span>Time: <span id="time">0.0</span>s</span>
+      <span id="shield"></span>
+    </div>
+    <button id="options-btn">Options</button>
+  </div>
+
+  <div id="overlay">
+    <h1>ENDLESS DRIVE</h1>
+    <p>Control your car, avoid traffic, collect stars.</p>
+    <p>Gold +5, Black +30, Red = Shield (3 hits)</p>
+
+    <div class="section-title">Choose car</div>
+    <div class="car-select">
+      <img src="car1.png" class="car-option selected" data-car="car1.png">
+      <img src="car2.png" class="car-option" data-car="car2.png">
+      <img src="car3.png" class="car-option" data-car="car3.png">
+    </div>
+
+    <div class="section-title">Select level</div>
+    <div class="levels">
+      <button class="level-btn unlocked" data-level="1">1</button>
+      <button class="level-btn locked" data-level="2">2</button>
+      <button class="level-btn locked" data-level="3">3</button>
+      <button class="level-btn locked" data-level="4">4</button>
+      <button class="level-btn locked" data-level="5">5</button>
+      <button class="level-btn locked" data-level="6">6</button>
+      <button class="level-btn locked" data-level="7">7</button>
+      <button class="level-btn locked" data-level="8">8</button>
+      <button class="level-btn locked" data-level="9">9</button>
+      <button class="level-btn locked" data-level="10">10</button>
+    </div>
+
+    <button id="start-btn">START LEVEL 1</button>
+  </div>
+</div>
+
+<script>
+const game=document.getElementById("game"),
+road=document.getElementById("road"),
+scoreEl=document.getElementById("score"),
+timeEl=document.getElementById("time"),
+levelEl=document.getElementById("level"),
+overlay=document.getElementById("overlay"),
+optionsBtn=document.getElementById("options-btn"),
+shieldEl=document.getElementById("shield");
+
+const carImgs=["car1.png","car2.png","car3.png"];
+let selectedCar="car1.png";
+
+const lanes=[125,225,325],roadH=800,roadL=75,roadW=300;
+const keys={ArrowLeft:false,ArrowRight:false};
+
+let player=null,ai=[],stars=[],lines=[],laneLast=[null,null,null];
+let score=0,startT=0,lastT=0,running=false,gameOver=false,level=1,maxUnlocked=1,shield=0;
+
+document.addEventListener("keydown",e=>{if(e.key in keys)keys[e.key]=true});
+document.addEventListener("keyup",e=>{if(e.key in keys)keys[e.key]=false});
+
+document.querySelectorAll(".car-option").forEach(img=>{
+  img.onclick=()=>{
+    selectedCar=img.dataset.car;
+    document.querySelectorAll(".car-option").forEach(i=>i.classList.remove("selected"));
+    img.classList.add("selected");
+  };
+});
+
+document.querySelectorAll(".level-btn").forEach(btn=>{
+  btn.onclick=()=>{
+    const l=parseInt(btn.dataset.level);
+    if(l<=maxUnlocked){
+      level=l;
+      levelEl.textContent=l;
+      document.getElementById("start-btn").textContent="START LEVEL "+l;
+    }
+  };
+});
+
+optionsBtn.onclick=()=>{running=false;buildMenu();overlay.style.display="flex";};
+
+document.getElementById("start-btn").onclick=()=>startGame();
+
+function buildMenu(){
+  overlay.innerHTML=`
+    <h1>ENDLESS DRIVE</h1>
+    <p>Control your car, avoid traffic, collect stars.</p>
+    <p>Gold +5, Black +30, Red = Shield (3 hits)</p>
+    <div class="section-title">Choose car</div>
+    <div class="car-select">
+      ${carImgs.map(c=>`<img src="${c}" class="car-option ${c===selectedCar?"selected":""}" data-car="${c}">`).join("")}
+    </div>
+    <div class="section-title">Select level</div>
+    <div class="levels">
+      ${Array.from({length:10},(_,i)=>i+1).map(l=>`<button class="level-btn ${l<=maxUnlocked?"unlocked":"locked"}" data-level="${l}">${l}</button>`).join("")}
+    </div>
+    <button id="start2">START LEVEL ${level}</button>
+  `;
+  overlay.querySelectorAll(".car-option").forEach(img=>{
+    img.onclick=()=>{
+      selectedCar=img.dataset.car;
+      overlay.querySelectorAll(".car-option").forEach(i=>i.classList.remove("selected"));
+      img.classList.add("selected");
+    };
+  });
+  overlay.querySelectorAll(".level-btn").forEach(btn=>{
+    btn.onclick=()=>{
+      const l=parseInt(btn.dataset.level);
+      if(l<=maxUnlocked){level=l;levelEl.textContent=l;}
+    };
+  });
+  overlay.querySelector("#start2").onclick=()=>startGame();
+}
+
+function startGame(){
+  overlay.style.display="none";
+  resetGame();
+  running=true;gameOver=false;
+  startT=performance.now();lastT=startT;
+  requestAnimationFrame(loop);
+}
+
+function resetGame(){
+  ai.forEach(c=>c.el.remove());
+  stars.forEach(s=>s.el.remove());
+  lines.forEach(l=>l.remove());
+  ai=[];stars=[];lines=[];laneLast=[null,null,null];
+  score=0;scoreEl.textContent="0";timeEl.textContent="0.0";shield=0;shieldEl.textContent="";
+  if(player)player.el.remove();
+  const el=document.createElement("div");
+  el.className="car";
+  el.style.backgroundImage=`url(${selectedCar})`;
+  game.appendChild(el);
+  player={el,x:lanes[1]-30,y:roadH-150,w:60,h:110,s:6};
+  
+  player.el.classList.remove("shielded");
+
+  setPos(player);
+  for(let i=0;i<10;i++){
+    const line=document.createElement("div");
+    line.className="lane-line";
+    line.style.top=(i*100)+"px";
+    road.appendChild(line);
+    lines.push(line);
+  }
+}
+
+function setPos(o){o.el.style.left=o.x+"px";o.el.style.top=o.y+"px";}
+
+function loop(t){
+  if(!running)return;
+  const d=t-lastT;lastT=t;
+  timeEl.textContent=((t-startT)/1000).toFixed(1);
+  updateLines(d);
+  updatePlayer();
+  updateAI(d);
+  updateStars(d);
+  checkCollisions();
+  checkLevelProgress();
+  if(!gameOver)requestAnimationFrame(loop);
+}
+
+function updateLines(d){
+  const s=0.3*d;
+  lines.forEach(l=>{
+    let y=parseFloat(l.style.top)||0;
+    y+=s;if(y>roadH)y-=1000;
+    l.style.top=y+"px";
+  });
+}
+
+function updatePlayer(){
+  if(keys.ArrowLeft)player.x-=player.s;
+  if(keys.ArrowRight)player.x+=player.s;
+  if(player.x<roadL+10)player.x=roadL+10;
+  if(player.x+player.w>roadL+roadW-10)player.x=roadL+roadW-10-player.w;
+  setPos(player);
+}
+
+function spawnAI(){
+  const lane=Math.floor(Math.random()*3);
+  const lastY=laneLast[lane];
+  if(lastY!==null && lastY>-250)return;
+  const el=document.createElement("div");
+  el.className="car enemy";
+  const enemies=carImgs.filter(c=>c!==selectedCar);
+  el.style.backgroundImage=`url(${enemies[Math.floor(Math.random()*enemies.length)]||carImgs[0]})`;
+  el.style.transform="scaleY(-1)";
+  game.appendChild(el);
+  const car={el,x:lanes[lane]-30,y:-150,w:60,h:110,sy:3+level*0.5+Math.random()*2,dx:(Math.random()-0.5)*0.3,lane};
+  ai.push(car);laneLast[lane]=car.y;setPos(car);
+}
+
+function updateAI(d){
+  const f=d*0.01;
+  for(let i=ai.length-1;i>=0;i--){
+    const c=ai[i];
+    c.y+=c.sy*f*10;
+    c.x+=c.dx;
+    if(c.x<roadL+10)c.x=roadL+10;
+    if(c.x+c.w>roadL+roadW-10)c.x=roadL+roadW-10-c.w;
+    setPos(c);
+    if(c.y>roadH+150){c.el.remove();ai.splice(i,1);laneLast[c.lane]=null;}
+    else laneLast[c.lane]=c.y;
+  }
+  if(Math.random()<0.01+level*0.005 && ai.length<4+level)spawnAI();
+}
+
+function spawnStar(){
+  const el = document.createElement("div");
+  el.className = "star";
+
+  const r = Math.random();
+  let type = "gold";
+
+  if(r > 0.95){
+    type = "red";
+    el.classList.add("star-red");
+  }
+  else if(r > 0.8){
+    type = "black";
+    el.classList.add("star-black");
+  }
+  else{
+    el.classList.add("star-gold");
+  }
+
+  game.appendChild(el);
+
+  const lane = Math.floor(Math.random()*3);
+
+  const star = {
+    el,
+    x: lanes[lane] - 13,
+    y: -50 - Math.random()*200,
+    w: 26,
+    h: 26,
+    sy: 3 + level*0.3,
+    type: type   
+  };
+
+  stars.push(star);
+  setPos(star);
+}
+
+
+function updateStars(d){
+  const f=d*0.01;
+  for(let i=stars.length-1;i>=0;i--){
+    const s=stars[i];
+    s.y+=s.sy*f*10;
+    setPos(s);
+    if(s.y>roadH+100){s.el.remove();stars.splice(i,1);}
+  }
+  if(Math.random()<0.01+level*0.003 && stars.length<4)spawnStar();
+}
+
+function overlap(a,b){
+  return !(a.x+a.w<b.x || a.x>b.x+b.w || a.y+a.h<b.y || a.y>b.y+b.h);
+}
+
+function showPopup(text,x,y){
+  const p=document.createElement("div");
+  p.className="popup";
+  p.textContent=text;
+  p.style.left=x+"px";
+  p.style.top=y+"px";
+  game.appendChild(p);
+  requestAnimationFrame(()=>p.classList.add("show"));
+  setTimeout(()=>p.remove(),400);
+}
+
+function explosion(x,y){
+  const e=document.createElement("div");
+  e.className="explosion";
+  e.style.left=(x-75)+"px";
+  e.style.top=(y-75)+"px";
+  game.appendChild(e);
+  setTimeout(()=>e.remove(),900);
+  setTimeout(()=>{
+    const e2=document.createElement("div");
+    e2.className="explosion";
+    e2.style.left=(x-75)+"px";
+    e2.style.top=(y-75)+"px";
+    e2.style.transform="scale(0.7)";
+    game.appendChild(e2);
+    setTimeout(()=>e2.remove(),900);
+  },200);
+}
+
+function checkCollisions(){
+  for(const c of ai){
+    if(overlap(player,c)){handleCrash();return;}
+  }
+  for(let i=stars.length-1;i>=0;i--){
+    const s=stars[i];
+    if(overlap(player,s))handleStar(s,i);
+  }
+}
+
+function handleCrash() {
+
+    if (shield > 0) {
+
+        shield--;
+        shieldEl.textContent = shield > 0 ? "Shield: " + shield : "";
+
+        for (let i = ai.length - 1; i >= 0; i--) {
+            if (overlap(player, ai[i])) {
+                ai[i].el.remove();
+                ai.splice(i, 1);
+            }
+        }
+
+        player.el.classList.add("player-hit");
+        setTimeout(() => player.el.classList.remove("player-hit"), 250);
+
+        game.classList.add("hit");
+        setTimeout(() => game.classList.remove("hit"), 300);
+
+        if (shield === 0) {
+            player.el.classList.remove("shielded");
+        }
+
+        return;
+    }
+
+    explosion(player.x + player.w / 2, player.y + player.h / 2);
+    endGame();
+}
+
+
+function handleStar(s,i){
+  let pts = 0;
+
+  if(s.type === "gold"){
+    pts = 5;
+  }
+  else if(s.type === "black"){
+    pts = 30;
+  }
+  else if(s.type === "red"){
+    shield = 3;
+    shieldEl.textContent = "Shield: 3";
+    player.el.classList.add("shielded");
+    showPopup("Shield x3", s.x, s.y);
+  }
+
+  if(pts > 0){
+    score += pts;
+    scoreEl.textContent = score;
+    showPopup("+" + pts, s.x, s.y);
+  }
+
+  s.el.remove();
+  stars.splice(i,1);
+}
+
+
+function checkLevelProgress() {
+  const needed = level * 50;
+
+  if (score >= needed) {
+
+    running = false;
+    gameOver = false;
+
+    maxUnlocked = Math.max(maxUnlocked, level + 1);
+
+    overlay.innerHTML = `
+      <h1>LEVEL ${level} COMPLETE</h1>
+      <p>You collected <b>${score}</b> points</p>
+      <p>Next level unlocked: <b>Level ${level + 1}</b></p>
+      <button id="next-btn">GO TO LEVEL ${level + 1}</button>
+    `;
+    overlay.style.display = "flex";
+
+    document.getElementById("next-btn").onclick = () => {
+      level++;
+      levelEl.textContent = level;
+      overlay.style.display = "none";
+      startGame();
+    };
+  }
+}
+
+
+function endGame(){
+
+  if (shield > 0) {
+    return;
+  }
+
+  running=false;
+  gameOver=true;
+
+  const t=timeEl.textContent;
+
+  explosion(player.x+player.w/2,player.y+player.h/2);
+
+  game.classList.add("hit");
+  setTimeout(()=>game.classList.remove("hit"),300);
+
+  document.body.style.transition="0.4s";
+  document.body.style.filter="blur(3px)";
+  setTimeout(()=>document.body.style.filter="blur(0)",400);
+
+  setTimeout(()=>{
+    overlay.innerHTML=`
+      <h1>GAME OVER</h1>
+      <p>Score: <b>${score}</b></p>
+      <p>Time: <b>${t}s</b></p>
+      <button id="restart-btn">PLAY AGAIN</button>
+      <button id="menu-btn">MENU</button>
+    `;
+    overlay.style.display="flex";
+
+    document.getElementById("restart-btn").onclick=()=>{
+      overlay.style.display="none";
+      startGame();
+    };
+
+    document.getElementById("menu-btn").onclick=()=>buildMenu();
+  },1000);
+}
+
+
+</script>
+</body>
+</html>
